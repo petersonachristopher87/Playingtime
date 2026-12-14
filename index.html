@@ -197,14 +197,18 @@ S.games ||= {};
 const uid = () => Math.random().toString(36).slice(2, 10);
 let db = null, me = null;
 
+// Saves locally right away; the cloud copy is written in the background and can never block the screen.
+const teamPath = id => `data/users/${me}/${id}`; // collection data/users/<me>, one document per team
 function save(team){
+  if (team) team.updated = Date.now();
   local.set(S);
   if (db && me && team) {
-    db.doc(`data/users/${me}/teams/${team.id}`).set(cleanTeam(team)).catch(() => note('Saved on this device only.'));
+    try { Promise.resolve(db.doc(teamPath(team.id)).set(cleanTeam(team))).catch(() => note('Saved on this device only.')); }
+    catch { note('Saved on this device only.'); }
   }
 }
-function removeRemote(id){ if (db && me) db.doc(`data/users/${me}/teams/${id}`).delete().catch(()=>{}); }
-const cleanTeam = t => ({id:t.id, name:t.name, players:t.players.map(p => ({id:p.id, name:p.name, num:p.num||''})), order:t.order, updated:Date.now()});
+function removeRemote(id){ if (db && me) try { Promise.resolve(db.doc(teamPath(id)).delete()).catch(() => {}); } catch {} }
+const cleanTeam = t => ({id:t.id, name:t.name, players:t.players.map(p => ({id:p.id, name:p.name, num:p.num||''})), order:t.order || [], updated:t.updated || Date.now()});
 
 /* ---------- Helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -413,7 +417,7 @@ $('#v-share').addEventListener('click', async e => {
   if (b.dataset.imp) { const [id, i] = b.dataset.imp.split(':'); const t = board.find(x => x.id === id)?.teams?.[+i]; if (t) addTeam(fromShared(t.n, t.p || [])); }
   if (b.id === 'post') {
     const coach = $('#coach').value.trim().slice(0, 40);
-    try { await db.doc('shared/' + me).set({coach, teams: S.teams.map(t => ({n: t.name, p: ordered(t).map(p => [p.name, p.num || ''])})), updated: Date.now()}); toast('Posted'); }
+    try { await db.doc('shared/' + me).set({id: me, coach, teams: S.teams.map(t => ({n: t.name, p: ordered(t).map(p => [p.name, p.num || ''])})), updated: Date.now()}); toast('Posted'); }
     catch { toast("Couldn't post. You may need edit access to this page."); }
   }
   if (b.id === 'unpost' && await ask('Remove your post?', 'Other coaches will no longer see your rosters here.', 'Remove')) {
@@ -437,21 +441,29 @@ if (!S.teams.length) show('roster'); else render();
     const id = await u.id(); if (!id) return;
     db = d; me = id;
     const timer = setTimeout(() => note('Saved on this device. Cloud sync is slow to answer.'), 10000);
-    const snap = await db.collection(`data/users/${me}/teams`).get();
+    const snap = await db.collection(`data/users/${me}`).get();
     clearTimeout(timer);
     if (!snap.metadata?.fromCache) {
-      const remote = snap.docs.map(s => s.data()).filter(t => t && t.id);
-      const ids = new Set(remote.map(t => t.id));
-      const localOnly = S.teams.filter(t => !ids.has(t.id));
-      S.teams = [...remote.map(t => ({...t, players: [...t.players], order: [...(t.order || [])]})), ...localOnly];
-      localOnly.forEach(t => save(t));
+      // Merge: for each team keep whichever copy (this device or the cloud) was changed last.
+      const remote = snap.docs.map(s => s.data()).filter(t => t && t.id && Array.isArray(t.players));
+      const byId = new Map(S.teams.map(t => [t.id, t]));
+      const push = [];
+      remote.forEach(r => {
+        const l = byId.get(r.id);
+        if (!l || (r.updated || 0) > (l.updated || 0)) byId.set(r.id, {...r, players: r.players.map(p => ({...p})), order: [...(r.order || [])]});
+        else if ((l.updated || 0) > (r.updated || 0)) push.push(l);
+      });
+      const remoteIds = new Set(remote.map(r => r.id));
+      S.teams.forEach(t => { if (!remoteIds.has(t.id)) push.push(t); });
+      S.teams = [...byId.values()];
+      push.forEach(t => { try { Promise.resolve(db.doc(teamPath(t.id)).set(cleanTeam(t))).catch(() => {}); } catch {} });
       if (!S.teams.find(t => t.id === S.cur)) S.cur = S.teams[0]?.id || null;
       local.set(S);
       note('Teams are saved to your account, so they follow you to other devices.');
       render();
     }
     boardState = 'loading'; render();
-    db.collection('shared').onSnapshot(s => { board = s.docs.map(x => ({id: x.id, ...x.data()})); boardState = 'on'; if (!$('#v-share').hidden) renderBoard(); }, () => { boardState = 'off'; });
+    db.collection('shared').onSnapshot(s => { board = s.docs.map(x => ({id: x.id, ...x.data()})).filter(b => b.id); boardState = 'on'; if (!$('#v-share').hidden) renderBoard(); }, () => { boardState = 'off'; });
   } catch { /* stays local */ }
 })();
 }
