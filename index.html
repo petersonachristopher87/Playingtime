@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Playing time rotation</title>
-<meta name="claude:search" content="A youth basketball rotation planner that gives every player equal playing time. A coach saves a team roster, checks off who showed up, and gets an eight-period substitution chart, then steps through the game period by period to see who goes in and who sits. Rosters can be shared with other coaches by code or on a shared list. Similar to a printed player rotation chart or substitution sheet.">
+<meta name="claude:search" content="A youth basketball rotation planner that gives every player equal playing time. A coach saves a team roster, checks off who showed up, and gets an eight-period substitution chart, then steps through the game period by period to see who goes in and who sits. A coach can send other coaches a link to a read-only game plan they can step through, or share whole rosters. Similar to a printed player rotation chart or substitution sheet.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -24,7 +24,7 @@ nav{display:flex;gap:4px;flex-wrap:wrap}
 nav button{background:transparent;border:0;border-radius:10px 10px 0 0;padding:10px 18px;font:600 16px Inter,sans-serif;color:var(--ink);min-height:44px;cursor:pointer}
 nav button[aria-selected=true]{background:var(--bg)}
 main{padding-block:20px 60px}
-section[hidden]{display:none}
+[hidden]{display:none!important}
 button,select,input,textarea{font:inherit;font-size:16px}
 .btn{min-height:44px;padding:8px 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-weight:600}
 .btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accink)}
@@ -119,10 +119,23 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         <div class="card" style="padding:10px 12px"><div class="scroll"><table class="chart" id="chart"></table></div></div>
         <p class="note" id="src"></p>
         <div class="row" style="margin-top:8px">
+          <button class="btn pri" id="shareLink">Share link to this plan</button>
           <button class="btn" id="copyPlan">Copy plan as text</button>
+        </div>
+        <div id="linkBox" class="card" style="margin-top:10px" hidden>
+          <label for="linkOut">Anyone with this link can follow along and step through the periods. It updates if you change who's here or the order.</label>
+          <div class="row" style="margin-top:6px;flex-wrap:nowrap"><input type="text" id="linkOut" readonly><button class="btn sm" id="copyLink">Copy</button></div>
         </div>
       </div>
     </div>
+  </section>
+
+  <section id="v-plan" hidden>
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:14px">
+      <div><h2 id="pTitle" style="margin:0">Game plan</h2><p class="muted" id="pSub" style="margin:4px 0 0"></p></div>
+      <button class="btn" id="pHome">Open my teams</button>
+    </div>
+    <div id="pBody"><div class="empty">Loading plan…</div></div>
   </section>
 
   <section id="v-roster" hidden>
@@ -140,7 +153,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   <section id="v-share" hidden>
     <div class="grid2">
       <div class="card">
-        <h2>Share a roster</h2>
+        <h2>Share a game plan</h2>
+        <p class="muted">On the Game tab, check off who's here and tap <b>Share link to this plan</b>. Anyone who opens the link sees the chart and can step through the periods. They don't need to import anything.</p>
+        <details style="margin-top:16px"><summary style="cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center">Other ways: copy a whole roster with a code</summary>
         <p class="muted">Copy a code for the selected team and text it to another coach. They paste it under “Import a code”.</p>
         <label for="shareTeam">Team</label><select id="shareTeam"></select>
         <div class="row" style="margin-top:10px"><button class="btn pri" id="mkCode">Copy share code</button></div>
@@ -148,6 +163,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
         <h3 style="margin-top:20px">Import a code</h3>
         <textarea id="codeIn" placeholder="Paste a share code here" aria-label="Paste a share code"></textarea>
         <div class="row" style="margin-top:10px"><button class="btn" id="doImport">Import team</button></div>
+        </details>
       </div>
       <div class="card">
         <h2>Coaches' board</h2>
@@ -236,6 +252,7 @@ const label = p => (p.num !== '' && p.num != null ? '#' + p.num + ' ' : '') + p.
 function show(v){
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
   ['game','roster','share'].forEach(x => $('#v-' + x).hidden = x !== v);
+  $('#v-plan').hidden = true;
   render();
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
@@ -261,32 +278,43 @@ function renderGame(){
       <button class="mv" data-dn="${i}" aria-label="Move ${esc(p.name)} down"${i < all.length - 1 ? '' : ' disabled'}>▼</button></li>`;
   }).join('');
   renderChart(t, here);
+  showLink(g); syncPlan(t);
 }
-function renderChart(t, here){
-  const g = game(t), n = here.length;
+function renderChart(t, here){ drawPlan({chart:'#chart', live:'#live', src:'#src'}, here, game(t).period); }
+// Draws the chart + live panel for an ordered list of players present, at period `period`.
+function drawPlan(ids, here, period){
+  const n = here.length;
   if (n < ON) {
-    $('#chart').innerHTML = ''; $('#live').innerHTML = `<div class="empty" style="grid-column:1/-1">Need at least ${ON} players checked in. ${n} so far.</div>`;
-    $('#src').textContent = ''; return;
+    $(ids.chart).innerHTML = ''; $(ids.live).innerHTML = `<div class="empty" style="grid-column:1/-1">Need at least ${ON} players checked in. ${n} so far.</div>`;
+    $(ids.src).textContent = ''; return;
   }
-  const {rows, league} = pattern(n), cur = Math.min(Math.max(g.period, 1), PERIODS);
+  const {rows, league} = pattern(n), cur = Math.min(Math.max(period, 1), PERIODS);
   const cls = p => (p === 4 ? 'h2 ' : '') + (p + 1 === cur ? 'cur' : '');
   const head = `<thead><tr><th style="text-align:left">Player</th>${[...Array(PERIODS)].map((_, p) => `<th class="${cls(p)}"><button data-per="${p + 1}" aria-label="Go to period ${p + 1}">${p < 4 ? 'H1' : 'H2'}·${p % 4 + 1}</button></th>`).join('')}<th>Per.</th></tr></thead>`;
   const body = here.map((pl, i) => `<tr><td class="nm" title="${esc(label(pl))}"><span class="num">${esc(pl.num ?? '')}</span>${esc(pl.name)}</td>${rows[i].map((v, p) => `<td class="p ${cls(p)}"><span class="chip ${v ? 'on' : 'off'}" aria-label="${v ? 'plays' : 'sits'}"></span></td>`).join('')}<td class="tot">${rows[i].reduce((a, b) => a + b, 0)}</td></tr>`).join('');
-  $('#chart').innerHTML = head + '<tbody>' + body + '</tbody>';
-  $('#src').textContent = league
+  $(ids.chart).innerHTML = head + '<tbody>' + body + '</tbody>';
+  $(ids.src).textContent = league
     ? `Pattern for ${n} players from the league rotation chart.`
     : n <= ON ? `${n} players: everyone plays every period.`
     : `The league sheet stops at 10 players. For ${n}, spots are handed out in turn so nobody plays back-to-back periods and minutes differ by at most one period.`;
-  // live panel
   const onNow = here.filter((_, i) => rows[i][cur - 1]);
   const nxt = cur < PERIODS ? here.filter((_, i) => rows[i][cur]) : [];
   const ins = nxt.filter(p => !onNow.includes(p)), outs = onNow.filter(p => !nxt.includes(p));
-  $('#live').innerHTML = `<div class="court"><div class="muted" style="color:inherit;opacity:.85">${cur <= 4 ? '1st half' : '2nd half'}, period ${(cur - 1) % 4 + 1}</div><div class="big">Period ${cur} of ${PERIODS}</div>
+  $(ids.live).innerHTML = `<div class="court"><div class="muted" style="color:inherit;opacity:.85">${cur <= 4 ? '1st half' : '2nd half'}, period ${(cur - 1) % 4 + 1}</div><div class="big">Period ${cur} of ${PERIODS}</div>
     <ul>${onNow.map(p => `<li>${esc(label(p))}</li>`).join('')}</ul>
-    <div class="stepper"><button class="btn sm" id="prevP"${cur > 1 ? '' : ' disabled'}>◀ Prev</button><button class="btn sm" id="nextP"${cur < PERIODS ? '' : ' disabled'}>Next ▶</button><button class="btn sm" id="resetP">Restart</button></div></div>
+    <div class="stepper"><button class="btn sm" data-act="prev"${cur > 1 ? '' : ' disabled'}>◀ Prev</button><button class="btn sm" data-act="next"${cur < PERIODS ? '' : ' disabled'}>Next ▶</button><button class="btn sm" data-act="reset">Restart</button></div></div>
     <div class="card next"><h3>${cur < PERIODS ? `Subs for period ${cur + 1}` : 'Last period'}</h3>
     ${cur < PERIODS ? `<p class="muted" style="margin:6px 0 0">In</p><ul>${ins.map(p => `<li class="in">${esc(label(p))}</li>`).join('') || '<li>No change</li>'}</ul>
     <p class="muted" style="margin:10px 0 0">Out</p><ul>${outs.map(p => `<li>${esc(label(p))}</li>`).join('') || '<li>No change</li>'}</ul>` : '<p class="muted">Play it out. Everyone got their time.</p>'}</div>`;
+}
+// Period buttons (Prev/Next/Restart and the column headers) → new period number, or null.
+function stepFrom(e, period){
+  const b = e.target.closest('button'); if (!b) return null;
+  if (b.dataset.act === 'prev') return period - 1;
+  if (b.dataset.act === 'next') return period + 1;
+  if (b.dataset.act === 'reset') return 1;
+  if (b.dataset.per) return +b.dataset.per;
+  return null;
 }
 $('#teamSel').onchange = e => { S.cur = e.target.value; local.set(S); render(); };
 $('#att').onchange = e => {
@@ -305,16 +333,84 @@ $('#att').onclick = e => {
 $('#allIn').onclick = () => { const t = team(); if (!t) return; game(t).absent = []; local.set(S); renderGame(); };
 $('#rotate').onclick = () => {
   const t = team(); if (!t) return; ordered(t);
-  t.order.push(t.order.shift()); game(t).period = 1;
+  t.order.push(t.order.shift()); Object.assign(game(t), {period: 1, planId: null, planSig: null}); // next game gets a new link
   save(t); renderGame(); toast('Top player moved to the bottom');
 };
 $('#v-game').addEventListener('click', e => {
   const t = team(); if (!t) return; const g = game(t);
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.id === 'prevP') g.period--; else if (b.id === 'nextP') g.period++; else if (b.id === 'resetP') g.period = 1;
-  else if (b.dataset.per) g.period = +b.dataset.per; else return;
-  local.set(S); renderGame();
+  const np = stepFrom(e, g.period); if (np == null) return;
+  g.period = np; local.set(S); renderGame();
 });
+
+/* ---------- Shared game-plan links ---------- */
+// The page lives at this address on claude.ai; a plan link adds #plan-<id> to it.
+const APP_URL = 'https://claude.ai/artifact/PhSak4fkzZdqYcA7JjpBKs';
+const baseUrl = () => window.claude?.use ? APP_URL : location.href.split('#')[0];
+const planDoc = t => { const here = present(t); return {team: t.name, players: here.map(p => [p.name, p.num || ''])}; };
+const planSig = t => JSON.stringify(planDoc(t));
+function planWrite(g, t){
+  g.planSig = planSig(t); local.set(S);
+  try { return Promise.resolve(db.doc('plans/' + g.planId).set({id: g.planId, by: me, ...planDoc(t), updated: Date.now()})); }
+  catch (err) { return Promise.reject(err); }
+}
+function syncPlan(t){ // keep an already-shared link up to date with attendance/order
+  const g = game(t);
+  if (db && me && g.planId && g.planSig !== planSig(t)) planWrite(g, t).catch(() => {});
+}
+function showLink(g){
+  const box = $('#linkBox'); box.hidden = !g.planId;
+  if (g.planId) $('#linkOut').value = baseUrl() + '#' + g.planId;
+}
+$('#shareLink').onclick = async () => {
+  const t = team(); if (!t) return;
+  if (present(t).length < ON) return toast('Check in at least 5 players first');
+  if (!db || !me) return toast('Share links work on the hosted page when you’re signed in');
+  const g = game(t);
+  g.planId ||= 'plan-' + uid() + uid().slice(0, 4);
+  try { await planWrite(g, t); showLink(g); copy($('#linkOut').value); }
+  catch { toast("Couldn't create the link. You may need edit access to this page."); }
+};
+$('#copyLink').onclick = () => copy($('#linkOut').value);
+
+/* Read-only plan view, opened from a link */
+let pv = {id: null, data: null, period: 1, unsub: null};
+function planIdFromHash(){ const h = location.hash.slice(1); return /^plan-[a-z0-9]{6,20}$/.test(h) ? h : null; }
+function renderPlanView(){
+  const d = pv.data;
+  if (!d) return;
+  if (d === 'missing') { $('#pTitle').textContent = 'Plan not found'; $('#pSub').textContent = ''; $('#pBody').innerHTML = '<div class="empty">This link has no plan behind it. Ask the coach to share it again.</div>'; return; }
+  if (d === 'error') { $('#pTitle').textContent = 'Couldn’t open this plan'; $('#pSub').textContent = ''; $('#pBody').innerHTML = '<div class="empty">Sign in to claude.ai and open the link again. Or ask the coach to make sure the page is shared with you.</div>'; return; }
+  const here = (Array.isArray(d.players) ? d.players : []).slice(0, 30).map(([n, num]) => ({name: String(n ?? '').slice(0, 40), num: String(num ?? '').slice(0, 3)}));
+  $('#pTitle').textContent = String(d.team || 'Game plan').slice(0, 50);
+  $('#pSub').textContent = `${here.length} players · read-only. Step through the periods below.`;
+  if (!$('#pChart')) $('#pBody').innerHTML = '<div class="live" id="pLive"></div><div class="card" style="padding:10px 12px"><div class="scroll"><table class="chart" id="pChart"></table></div></div><p class="note" id="pSrc"></p>';
+  drawPlan({chart: '#pChart', live: '#pLive', src: '#pSrc'}, here, pv.period);
+}
+$('#pBody').addEventListener('click', e => { const np = stepFrom(e, pv.period); if (np == null) return; pv.period = Math.min(Math.max(np, 1), PERIODS); renderPlanView(); });
+$('#pHome').onclick = () => { location.hash = ''; route(); };
+async function openPlan(id){
+  if (pv.id === id) return;
+  pv.unsub?.(); pv = {id, data: null, period: 1, unsub: null};
+  $('#pBody').innerHTML = '<div class="empty">Loading plan…</div>'; $('#pTitle').textContent = 'Game plan'; $('#pSub').textContent = '';
+  const d = await dbReady;
+  if (pv.id !== id) return;
+  if (!d) { pv.data = 'error'; return renderPlanView(); }
+  const timer = setTimeout(() => { if (!pv.data) { pv.data = 'error'; renderPlanView(); } }, 10000);
+  try {
+    pv.unsub = d.doc('plans/' + id).onSnapshot(sn => {
+      clearTimeout(timer); if (pv.id !== id) return;
+      if (!sn.exists) { if (!sn.metadata?.fromCache) { pv.data = 'missing'; renderPlanView(); } return; }
+      pv.data = sn.data(); renderPlanView();
+    }, () => { clearTimeout(timer); pv.data = 'error'; renderPlanView(); });
+  } catch { clearTimeout(timer); pv.data = 'error'; renderPlanView(); }
+}
+function route(){
+  const id = planIdFromHash();
+  document.querySelector('nav').hidden = !!id;
+  if (id) { ['game','roster','share'].forEach(x => $('#v-' + x).hidden = true); $('#v-plan').hidden = false; openPlan(id); }
+  else { $('#v-plan').hidden = true; pv.unsub?.(); pv = {id: null, data: null, period: 1, unsub: null}; const cur = document.querySelector('nav [aria-selected=true]')?.dataset.v || (S.teams.length ? 'game' : 'roster'); show(cur); }
+}
+window.addEventListener('hashchange', route);
 $('#copyPlan').onclick = () => {
   const t = team(); if (!t) return; const here = present(t); if (here.length < ON) return toast('Need at least 5 players');
   const {rows} = pattern(here.length);
@@ -426,17 +522,21 @@ $('#v-share').addEventListener('click', async e => {
 });
 
 function render(){
+  if (!$('#v-plan').hidden) return renderPlanView();
   if (!$('#v-game').hidden) renderGame();
   if (!$('#v-roster').hidden) { if (!editId && S.teams.length) editId = S.cur || S.teams[0].id; renderRoster(); }
   if (!$('#v-share').hidden) renderShare();
 }
-if (!S.teams.length) show('roster'); else render();
+let dbResolve; const dbReady = new Promise(r => dbResolve = r); // resolves to db, or null off the hosted page
+if (!window.claude?.use) dbResolve(null);
+if (planIdFromHash()) route(); else if (!S.teams.length) show('roster'); else render();
 
 /* ---------- Cloud sync (hosted page only) ---------- */
 (async () => {
   if (!window.claude?.use) return;
   try {
     const [d, u] = await Promise.all([claude.use('db'), claude.use('user')]);
+    dbResolve(d || null);
     if (!d || !u) return;
     const id = await u.id(); if (!id) return;
     db = d; me = id;
@@ -464,7 +564,7 @@ if (!S.teams.length) show('roster'); else render();
     }
     boardState = 'loading'; render();
     db.collection('shared').onSnapshot(s => { board = s.docs.map(x => ({id: x.id, ...x.data()})).filter(b => b.id); boardState = 'on'; if (!$('#v-share').hidden) renderBoard(); }, () => { boardState = 'off'; });
-  } catch { /* stays local */ }
+  } catch { dbResolve(null); /* stays local */ }
 })();
 }
 </script>
