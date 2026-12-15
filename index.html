@@ -30,7 +30,7 @@ header p{margin:6px 0 14px;color:var(--mute);max-width:60ch}
 nav{display:flex;gap:4px;flex-wrap:wrap}
 nav button{background:transparent;border:0;border-radius:10px 10px 0 0;padding:10px 18px;font:600 16px Inter,sans-serif;color:var(--ink);min-height:44px;cursor:pointer}
 nav button[aria-selected=true]{background:var(--bg)}
-main{padding-block:20px 60px}
+main.wrap{padding-block:24px 60px}
 [hidden]{display:none!important}
 .scroll{overflow-x:auto;max-width:100%}
 @media(max-width:600px){.chart .hh{display:none}.chart th{font-size:12px}.chart td.nm{max-width:30vw;padding-right:4px;font-size:15px}.chart td.tot{width:2em;padding-left:2px}.chip{height:20px}}
@@ -100,20 +100,32 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 <body>
 <header><div class="wrap">
   <h1>Playing time rotation</h1>
-  <p>Equal minutes for every kid. Check off who showed up and the chart builds itself: 8 periods, 5 on the floor.</p>
+  <p>Equal minutes for every kid. Check off who showed up and the chart builds itself, 5 on the floor.</p>
   <div id="install" class="card" style="margin:0 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" hidden>
     <span style="flex:1;min-width:14em" id="installTxt"></span>
     <button class="btn sm pri" id="installBtn" hidden>Install app</button>
     <button class="btn sm" id="installX">Not now</button>
   </div>
   <nav role="tablist">
-    <button role="tab" id="t-game" aria-selected="true" data-v="game">Game</button>
     <button role="tab" id="t-roster" aria-selected="false" data-v="roster">Rosters</button>
+    <button role="tab" id="t-game" aria-selected="true" data-v="game">Game</button>
     <button role="tab" id="t-share" aria-selected="false" data-v="share">Share</button>
   </nav>
 </div></header>
 
 <main class="wrap">
+  <section id="v-roster" hidden>
+    <div class="grid2">
+      <div class="card">
+        <h2>Your teams</h2>
+        <div id="teamList"></div>
+        <div class="row" style="margin-top:12px"><button class="btn pri" id="newTeam">New team</button></div>
+        <p class="note" id="saveNote"></p>
+      </div>
+      <div class="card" id="editor"></div>
+    </div>
+  </section>
+
   <section id="v-game">
     <div class="grid2">
       <div>
@@ -150,18 +162,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <button class="btn" id="pHome">Open my teams</button>
     </div>
     <div id="pBody"><div class="empty">Loading plan…</div></div>
-  </section>
-
-  <section id="v-roster" hidden>
-    <div class="grid2">
-      <div class="card">
-        <h2>Your teams</h2>
-        <div id="teamList"></div>
-        <div class="row" style="margin-top:12px"><button class="btn pri" id="newTeam">New team</button></div>
-        <p class="note" id="saveNote"></p>
-      </div>
-      <div class="card" id="editor"></div>
-    </div>
   </section>
 
   <section id="v-share" hidden>
@@ -205,14 +205,18 @@ const LEAGUE = {
   9:["11010101","10110101","10101101","10101011","10101010","01101010","01011010","01010110","01010101"],
   10:["10101010","10101010","10101010","10101010","10101010","01010101","01010101","01010101","01010101","01010101"]
 };
-const PERIODS = 8, ON = 5;
-function pattern(n){
-  if (LEAGUE[n]) return {rows: LEAGUE[n].map(s => [...s].map(Number)), league: true};
-  const rows = Array.from({length:n}, () => Array(PERIODS).fill(0));
+const DEFAULT_PERIODS = 8, ON = 5;
+const PERIOD_CHOICES = [4, 5, 6, 7, 8, 9, 10, 12];
+const periodsOf = t => PERIOD_CHOICES.includes(+t?.periods) ? +t.periods : DEFAULT_PERIODS;
+const halfOf = P => P % 2 ? 0 : P / 2; // periods per half (0 = no halves)
+const perLabel = (p, P) => { const h = halfOf(P); return h ? `H${p < h ? 1 : 2}·${p % h + 1}` : `${p + 1}`; };
+function pattern(n, P = DEFAULT_PERIODS){
+  if (P === 8 && LEAGUE[n]) return {rows: LEAGUE[n].map(s => [...s].map(Number)), league: true};
+  const rows = Array.from({length:n}, () => Array(P).fill(0));
   if (n <= ON) { rows.forEach(r => r.fill(1)); return {rows, league:false}; }
-  // 11+ players: hand out the 40 floor spots in turn, 5 per period. Nobody plays two periods in a row,
-  // and nobody plays more than one period more than anyone else.
-  for (let k = 0; k < PERIODS * ON; k++) rows[k % n][Math.floor(k / ON)] = 1;
+  // Not on the league sheet (11+ players, or a period count other than 8): hand out the floor spots in turn,
+  // 5 per period. Nobody plays more than one period more than anyone else; with 10+ players, nobody plays back-to-back.
+  for (let k = 0; k < P * ON; k++) rows[k % n][Math.floor(k / ON)] = 1;
   return {rows, league:false};
 }
 
@@ -238,7 +242,7 @@ function save(team){
   }
 }
 function removeRemote(id){ if (db && me) try { Promise.resolve(db.doc(teamPath(id)).delete()).catch(() => {}); } catch {} }
-const cleanTeam = t => ({id:t.id, name:t.name, players:t.players.map(p => ({id:p.id, name:p.name, num:p.num||''})), order:t.order || [], updated:t.updated || Date.now()});
+const cleanTeam = t => ({id:t.id, name:t.name, players:t.players.map(p => ({id:p.id, name:p.name, num:p.num||''})), order:t.order || [], periods:periodsOf(t), updated:t.updated || Date.now()});
 
 /* ---------- Helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -294,31 +298,32 @@ function renderGame(){
   renderChart(t, here);
   showLink(g); syncPlan(t);
 }
-function renderChart(t, here){ drawPlan({chart:'#chart', live:'#live', src:'#src'}, here, game(t).period); }
+function renderChart(t, here){ drawPlan({chart:'#chart', live:'#live', src:'#src'}, here, game(t).period, periodsOf(t)); }
 // Draws the chart + live panel for an ordered list of players present, at period `period`.
-function drawPlan(ids, here, period){
+function drawPlan(ids, here, period, P = DEFAULT_PERIODS){
+  const h = halfOf(P);
   const n = here.length;
   if (n < ON) {
     $(ids.chart).innerHTML = ''; $(ids.live).innerHTML = `<div class="empty" style="grid-column:1/-1">Need at least ${ON} players checked in. ${n} so far.</div>`;
     $(ids.src).textContent = ''; return;
   }
-  const {rows, league} = pattern(n), cur = Math.min(Math.max(period, 1), PERIODS);
-  const cls = p => (p === 4 ? 'h2 ' : '') + (p + 1 === cur ? 'cur' : '');
-  const head = `<thead><tr><th style="text-align:left">Player</th>${[...Array(PERIODS)].map((_, p) => `<th class="${cls(p)}"><button data-per="${p + 1}" aria-label="Go to period ${p + 1}"><span class="hh">${p < 4 ? 'H1' : 'H2'}·</span>${p % 4 + 1}</button></th>`).join('')}<th>Per.</th></tr></thead>`;
+  const {rows, league} = pattern(n, P), cur = Math.min(Math.max(period, 1), P);
+  const cls = p => (h && p === h ? 'h2 ' : '') + (p + 1 === cur ? 'cur' : '');
+  const head = `<thead><tr><th style="text-align:left">Player</th>${[...Array(P)].map((_, p) => `<th class="${cls(p)}"><button data-per="${p + 1}" aria-label="Go to period ${p + 1}">${h ? `<span class="hh">H${p < h ? 1 : 2}·</span>${p % h + 1}` : p + 1}</button></th>`).join('')}<th>Per.</th></tr></thead>`;
   const body = here.map((pl, i) => `<tr><td class="nm" title="${esc(label(pl))}"><span class="num">${esc(pl.num ?? '')}</span>${esc(pl.name)}</td>${rows[i].map((v, p) => `<td class="p ${cls(p)}"><span class="chip ${v ? 'on' : 'off'}" aria-label="${v ? 'plays' : 'sits'}"></span></td>`).join('')}<td class="tot">${rows[i].reduce((a, b) => a + b, 0)}</td></tr>`).join('');
   $(ids.chart).innerHTML = head + '<tbody>' + body + '</tbody>';
   $(ids.src).textContent = league
     ? `Pattern for ${n} players from the league rotation chart.`
     : n <= ON ? `${n} players: everyone plays every period.`
-    : `The league sheet stops at 10 players. For ${n}, spots are handed out in turn so nobody plays back-to-back periods and minutes differ by at most one period.`;
+    : `${P === 8 ? 'The league sheet stops at 10 players.' : `The league sheet is for 8 periods; this game has ${P}.`} Spots are handed out in turn so playing time differs by at most one period${n >= 10 ? ' and nobody plays back-to-back periods' : ''}.`;
   const onNow = here.filter((_, i) => rows[i][cur - 1]);
-  const nxt = cur < PERIODS ? here.filter((_, i) => rows[i][cur]) : [];
+  const nxt = cur < P ? here.filter((_, i) => rows[i][cur]) : [];
   const ins = nxt.filter(p => !onNow.includes(p)), outs = onNow.filter(p => !nxt.includes(p));
-  $(ids.live).innerHTML = `<div class="court"><div class="muted" style="color:inherit;opacity:.85">${cur <= 4 ? '1st half' : '2nd half'}, period ${(cur - 1) % 4 + 1}</div><div class="big">Period ${cur} of ${PERIODS}</div>
+  $(ids.live).innerHTML = `<div class="court"><div class="muted" style="color:inherit;opacity:.85">${h ? `${cur <= h ? '1st half' : '2nd half'}, period ${(cur - 1) % h + 1}` : `${P} periods`}</div><div class="big">Period ${cur} of ${P}</div>
     <ul>${onNow.map(p => `<li>${esc(label(p))}</li>`).join('')}</ul>
-    <div class="stepper"><button class="btn sm" data-act="prev"${cur > 1 ? '' : ' disabled'}>◀ Prev</button><button class="btn sm" data-act="next"${cur < PERIODS ? '' : ' disabled'}>Next ▶</button><button class="btn sm" data-act="reset">Restart</button></div></div>
-    <div class="card next"><h3>${cur < PERIODS ? `Subs for period ${cur + 1}` : 'Last period'}</h3>
-    ${cur < PERIODS ? `<p class="muted" style="margin:6px 0 0">In</p><ul>${ins.map(p => `<li class="in">${esc(label(p))}</li>`).join('') || '<li>No change</li>'}</ul>
+    <div class="stepper"><button class="btn sm" data-act="prev"${cur > 1 ? '' : ' disabled'}>◀ Prev</button><button class="btn sm" data-act="next"${cur < P ? '' : ' disabled'}>Next ▶</button><button class="btn sm" data-act="reset">Restart</button></div></div>
+    <div class="card next"><h3>${cur < P ? `Subs for period ${cur + 1}` : 'Last period'}</h3>
+    ${cur < P ? `<p class="muted" style="margin:6px 0 0">In</p><ul>${ins.map(p => `<li class="in">${esc(label(p))}</li>`).join('') || '<li>No change</li>'}</ul>
     <p class="muted" style="margin:10px 0 0">Out</p><ul>${outs.map(p => `<li>${esc(label(p))}</li>`).join('') || '<li>No change</li>'}</ul>` : '<p class="muted">Play it out. Everyone got their time.</p>'}</div>`;
 }
 // Period buttons (Prev/Next/Restart and the column headers) → new period number, or null.
@@ -360,7 +365,7 @@ $('#v-game').addEventListener('click', e => {
 // The page lives at this address on claude.ai; a plan link adds #plan-<id> to it.
 const APP_URL = 'https://claude.ai/artifact/PhSak4fkzZdqYcA7JjpBKs';
 const baseUrl = () => window.claude?.use ? APP_URL : location.href.split('#')[0];
-const planDoc = t => { const here = present(t); return {team: t.name, players: here.map(p => [p.name, p.num || ''])}; };
+const planDoc = t => { const here = present(t); return {team: t.name, periods: periodsOf(t), players: here.map(p => [p.name, p.num || ''])}; };
 const planSig = t => JSON.stringify(planDoc(t));
 function planWrite(g, t){
   g.planSig = planSig(t); local.set(S);
@@ -416,9 +421,9 @@ function renderPlanView(){
   $('#pTitle').textContent = String(d.team || 'Game plan').slice(0, 50);
   $('#pSub').textContent = `${here.length} players · read-only. Step through the periods below.`;
   if (!$('#pChart')) $('#pBody').innerHTML = '<div class="live" id="pLive"></div><div class="card" style="padding:10px 12px"><div class="scroll"><table class="chart" id="pChart"></table></div></div><p class="note" id="pSrc"></p>';
-  drawPlan({chart: '#pChart', live: '#pLive', src: '#pSrc'}, here, pv.period);
+  drawPlan({chart: '#pChart', live: '#pLive', src: '#pSrc'}, here, pv.period, periodsOf(d));
 }
-$('#pBody').addEventListener('click', e => { const np = stepFrom(e, pv.period); if (np == null) return; pv.period = Math.min(Math.max(np, 1), PERIODS); renderPlanView(); });
+$('#pBody').addEventListener('click', e => { const np = stepFrom(e, pv.period); if (np == null) return; pv.period = Math.min(Math.max(np, 1), periodsOf(pv.data)); renderPlanView(); });
 $('#pHome').onclick = () => { history.replaceState(null, '', location.pathname + location.search); route(); };
 async function openPlan(id){
   if (pv.id === id) return;
@@ -455,11 +460,11 @@ function route(){
 window.addEventListener('hashchange', route);
 $('#copyPlan').onclick = () => {
   const t = team(); if (!t) return; const here = present(t); if (here.length < ON) return toast('Need at least 5 players');
-  const {rows} = pattern(here.length);
-  const lines = [`${t.name}: ${here.length} players`, ''];
-  for (let p = 0; p < PERIODS; p++) {
-    if (p === 0) lines.push('1st half'); if (p === 4) lines.push('', '2nd half');
-    lines.push(`P${p % 4 + 1}: ` + here.filter((_, i) => rows[i][p]).map(label).join(', '));
+  const P = periodsOf(t), h = halfOf(P), {rows} = pattern(here.length, P);
+  const lines = [`${t.name}: ${here.length} players, ${P} periods`, ''];
+  for (let p = 0; p < P; p++) {
+    if (h && p === 0) lines.push('1st half'); if (h && p === h) lines.push('', '2nd half');
+    lines.push(`P${h ? p % h + 1 : p + 1}: ` + here.filter((_, i) => rows[i][p]).map(label).join(', '));
   }
   lines.push('', 'Periods each: ' + here.map((pl, i) => `${pl.name} ${rows[i].reduce((a, b) => a + b, 0)}`).join(', '));
   copy(lines.join('\n'));
@@ -475,6 +480,8 @@ function renderRoster(){
   if (!t) { $('#editor').innerHTML = '<div class="empty">Pick a team or make a new one.</div>'; return; }
   $('#editor').innerHTML = `<h2>Edit team</h2>
     <label for="tName">Team name</label><input type="text" id="tName" value="${esc(t.name)}">
+    <label for="tPer" style="display:block;margin-top:12px">Substitution periods per game</label>
+    <select id="tPer">${PERIOD_CHOICES.map(v => `<option value="${v}"${v === periodsOf(t) ? ' selected' : ''}>${v} periods${v === 8 ? ' (league standard)' : ''}${halfOf(v) ? `, ${halfOf(v)} per half` : ''}</option>`).join('')}</select>
     <h3 style="margin-top:16px">Players <span class="muted">(${t.players.length})</span></h3>
     <ul class="plist" id="plist">${t.players.map(p => `<li><input type="text" inputmode="numeric" aria-label="Jersey number" placeholder="#" data-num="${esc(p.id)}" value="${esc(p.num ?? '')}"><input type="text" aria-label="Player name" data-name="${esc(p.id)}" value="${esc(p.name)}"><button class="btn sm" data-del="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button></li>`).join('')}</ul>
     <form id="addP" class="row"><div style="width:5em"><label for="nNum">#</label><input type="text" inputmode="numeric" id="nNum"></div><div style="flex:1"><label for="nName">Add player</label><input type="text" id="nName" placeholder="Player name" autocomplete="off"></div><button class="btn pri">Add</button></form>
@@ -483,7 +490,7 @@ function renderRoster(){
     <div class="row" style="margin-top:8px;justify-content:space-between"><button class="btn" id="addBulk">Add list</button><button class="btn" id="delTeam">Delete team</button></div>`;
 }
 $('#newTeam').onclick = () => {
-  const t = {id: uid(), name: 'New team', players: [], order: []};
+  const t = {id: uid(), name: 'New team', players: [], order: [], periods: DEFAULT_PERIODS};
   S.teams.push(t); S.cur = t.id; editId = t.id; save(t); renderRoster(); $('#tName').select();
 };
 $('#v-roster').addEventListener('click', async e => {
@@ -509,6 +516,7 @@ $('#v-roster').addEventListener('submit', e => {
 });
 $('#v-roster').addEventListener('change', e => { // text edits saved on change; list kept in place
   const t = S.teams.find(x => x.id === editId); if (!t) return; const el = e.target;
+  if (el.id === 'tPer') { t.periods = +el.value; const g = game(t); g.period = 1; save(t); toast(`${t.periods} periods`); return; }
   if (el.id === 'tName') { t.name = el.value.trim().slice(0, 50) || 'Team'; save(t); renderRoster(); }
   else if (el.dataset.name || el.dataset.num) {
     const p = t.players.find(x => x.id === (el.dataset.name || el.dataset.num));
@@ -518,16 +526,16 @@ $('#v-roster').addEventListener('change', e => { // text edits saved on change; 
 });
 
 /* ---------- Share view ---------- */
-const enc = t => 'PT1.' + btoa(unescape(encodeURIComponent(JSON.stringify({n: t.name, p: ordered(t).map(p => [p.name, p.num || ''])}))));
+const enc = t => 'PT1.' + btoa(unescape(encodeURIComponent(JSON.stringify({n: t.name, q: periodsOf(t), p: ordered(t).map(p => [p.name, p.num || ''])}))));
 function dec(code){
   const raw = code.trim().replace(/^PT1\./, '');
   const o = JSON.parse(decodeURIComponent(escape(atob(raw))));
   if (!o || typeof o.n !== 'string' || !Array.isArray(o.p)) throw 0;
-  return fromShared(o.n, o.p);
+  return fromShared(o.n, o.p, o.q);
 }
-function fromShared(name, list){
+function fromShared(name, list, periods){
   const players = list.slice(0, 30).map(([n, num]) => ({id: uid(), name: String(n).slice(0, 40), num: String(num ?? '').slice(0, 3)}));
-  return {id: uid(), name: String(name).slice(0, 50) || 'Team', players, order: players.map(p => p.id)};
+  return {id: uid(), name: String(name).slice(0, 50) || 'Team', players, order: players.map(p => p.id), periods: periodsOf({periods})};
 }
 function addTeam(t){ S.teams.push(t); S.cur = t.id; save(t); toast(`Added “${t.name}”`); render(); }
 function renderShare(){
@@ -552,10 +560,10 @@ function renderBoard(){
 }
 $('#v-share').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || !db) return;
-  if (b.dataset.imp) { const [id, i] = b.dataset.imp.split(':'); const t = board.find(x => x.id === id)?.teams?.[+i]; if (t) addTeam(fromShared(t.n, t.p || [])); }
+  if (b.dataset.imp) { const [id, i] = b.dataset.imp.split(':'); const t = board.find(x => x.id === id)?.teams?.[+i]; if (t) addTeam(fromShared(t.n, t.p || [], t.q)); }
   if (b.id === 'post') {
     const coach = $('#coach').value.trim().slice(0, 40);
-    try { await db.doc('shared/' + me).set({id: me, coach, teams: S.teams.map(t => ({n: t.name, p: ordered(t).map(p => [p.name, p.num || ''])})), updated: Date.now()}); toast('Posted'); }
+    try { await db.doc('shared/' + me).set({id: me, coach, teams: S.teams.map(t => ({n: t.name, q: periodsOf(t), p: ordered(t).map(p => [p.name, p.num || ''])})), updated: Date.now()}); toast('Posted'); }
     catch { toast("Couldn't post. You may need edit access to this page."); }
   }
   if (b.id === 'unpost' && await ask('Remove your post?', 'Other coaches will no longer see your rosters here.', 'Remove')) {
