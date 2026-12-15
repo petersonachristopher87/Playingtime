@@ -1,6 +1,6 @@
 // Offline support for the home-screen app.
 // App files: served from cache, refreshed in the background. Fonts: cached the first time they load.
-const CACHE = 'pt-v1';
+const CACHE = 'pt-v2';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

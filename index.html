@@ -32,6 +32,8 @@ nav button{background:transparent;border:0;border-radius:10px 10px 0 0;padding:1
 nav button[aria-selected=true]{background:var(--bg)}
 main{padding-block:20px 60px}
 [hidden]{display:none!important}
+.scroll{overflow-x:auto;max-width:100%}
+@media(max-width:600px){.chart .hh{display:none}.chart th{font-size:12px}.chart td.nm{max-width:30vw;padding-right:4px;font-size:15px}.chart td.tot{width:2em;padding-left:2px}.chip{height:20px}}
 button,select,input,textarea{font:inherit;font-size:16px}
 .btn{min-height:44px;padding:8px 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-weight:600}
 .btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accink)}
@@ -302,7 +304,7 @@ function drawPlan(ids, here, period){
   }
   const {rows, league} = pattern(n), cur = Math.min(Math.max(period, 1), PERIODS);
   const cls = p => (p === 4 ? 'h2 ' : '') + (p + 1 === cur ? 'cur' : '');
-  const head = `<thead><tr><th style="text-align:left">Player</th>${[...Array(PERIODS)].map((_, p) => `<th class="${cls(p)}"><button data-per="${p + 1}" aria-label="Go to period ${p + 1}">${p < 4 ? 'H1' : 'H2'}·${p % 4 + 1}</button></th>`).join('')}<th>Per.</th></tr></thead>`;
+  const head = `<thead><tr><th style="text-align:left">Player</th>${[...Array(PERIODS)].map((_, p) => `<th class="${cls(p)}"><button data-per="${p + 1}" aria-label="Go to period ${p + 1}"><span class="hh">${p < 4 ? 'H1' : 'H2'}·</span>${p % 4 + 1}</button></th>`).join('')}<th>Per.</th></tr></thead>`;
   const body = here.map((pl, i) => `<tr><td class="nm" title="${esc(label(pl))}"><span class="num">${esc(pl.num ?? '')}</span>${esc(pl.name)}</td>${rows[i].map((v, p) => `<td class="p ${cls(p)}"><span class="chip ${v ? 'on' : 'off'}" aria-label="${v ? 'plays' : 'sits'}"></span></td>`).join('')}<td class="tot">${rows[i].reduce((a, b) => a + b, 0)}</td></tr>`).join('');
   $(ids.chart).innerHTML = head + '<tbody>' + body + '</tbody>';
   $(ids.src).textContent = league

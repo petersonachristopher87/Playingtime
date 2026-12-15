@@ -12,7 +12,7 @@ A one-page app for youth basketball coaches that gives every player equal playin
 
 ## Use it as a phone app
 
-Once the site is on GitHub Pages, open it in Safari (iPhone) or Chrome (Android) and choose
+The app lives at https://petersonachristopher87.github.io/Playingtime/ (capital P). Once the site is on GitHub Pages, open it in Safari (iPhone) or Chrome (Android) and choose
 **Add to Home Screen** / **Install app**. It opens full screen and works offline.
 
 On this version, rosters are saved on each phone, and "Share link to this plan" puts the lineup
