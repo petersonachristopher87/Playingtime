@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Playing time rotation</title>
 <meta name="claude:search" content="A youth basketball rotation planner that gives every player equal playing time. A coach saves a team roster, checks off who showed up, and gets an eight-period substitution chart, then steps through the game period by period to see who goes in and who sits. A coach can send other coaches a link to a read-only game plan they can step through, or share whole rosters. Similar to a printed player rotation chart or substitution sheet.">
+<meta name="theme-color" content="#d9480f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Playing time">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -92,6 +99,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 <header><div class="wrap">
   <h1>Playing time rotation</h1>
   <p>Equal minutes for every kid. Check off who showed up and the chart builds itself: 8 periods, 5 on the floor.</p>
+  <div id="install" class="card" style="margin:0 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" hidden>
+    <span style="flex:1;min-width:14em" id="installTxt"></span>
+    <button class="btn sm pri" id="installBtn" hidden>Install app</button>
+    <button class="btn sm" id="installX">Not now</button>
+  </div>
   <nav role="tablist">
     <button role="tab" id="t-game" aria-selected="true" data-v="game">Game</button>
     <button role="tab" id="t-roster" aria-selected="false" data-v="roster">Rosters</button>
@@ -333,7 +345,7 @@ $('#att').onclick = e => {
 $('#allIn').onclick = () => { const t = team(); if (!t) return; game(t).absent = []; local.set(S); renderGame(); };
 $('#rotate').onclick = () => {
   const t = team(); if (!t) return; ordered(t);
-  t.order.push(t.order.shift()); Object.assign(game(t), {period: 1, planId: null, planSig: null}); // next game gets a new link
+  t.order.push(t.order.shift()); Object.assign(game(t), {period: 1, planId: null, planSig: null, snap: false}); // next game gets a new link
   save(t); renderGame(); toast('Top player moved to the bottom');
 };
 $('#v-game').addEventListener('click', e => {
@@ -358,12 +370,30 @@ function syncPlan(t){ // keep an already-shared link up to date with attendance/
   if (db && me && g.planId && g.planSig !== planSig(t)) planWrite(g, t).catch(() => {});
 }
 function showLink(g){
-  const box = $('#linkBox'); box.hidden = !g.planId;
+  const box = $('#linkBox');
+  if (!HOSTED) {
+    box.hidden = !g.snap; if (!g.snap) return;
+    const t = team(); $('#linkOut').value = present(t).length >= ON ? snapLink(t) : '';
+    box.querySelector('label').textContent = 'Anyone with this link can open the plan in any browser and step through the periods. It shows the lineup as it is now: if you change who’s here or the order, send the link again.';
+    return;
+  }
+  box.hidden = !g.planId;
   if (g.planId) $('#linkOut').value = baseUrl() + '#' + g.planId;
+}
+/* Off claude.ai (the home-screen app), the plan travels inside the link itself: #plan=<data>.
+   Anyone can open it in any browser, no account. It's a snapshot: change the lineup, send a new link. */
+const HOSTED = !!window.claude?.use;
+const b64u = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = str => decodeURIComponent(escape(atob(str.replace(/-/g, '+').replace(/_/g, '/'))));
+const snapLink = t => location.href.split('#')[0] + '#plan=' + b64u(JSON.stringify(planDoc(t)));
+async function sendLink(url, t){
+  if (navigator.share && !HOSTED) { try { await navigator.share({title: t.name + ' rotation', text: `${t.name}: game rotation`, url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  copy(url);
 }
 $('#shareLink').onclick = async () => {
   const t = team(); if (!t) return;
   if (present(t).length < ON) return toast('Check in at least 5 players first');
+  if (!HOSTED) { const g = game(t); g.snap = true; local.set(S); showLink(g); return sendLink($('#linkOut').value, t); }
   if (!db || !me) return toast('Share links work on the hosted page when you’re signed in');
   const g = game(t);
   g.planId ||= 'plan-' + uid() + uid().slice(0, 4);
@@ -378,7 +408,7 @@ function planIdFromHash(){ const h = location.hash.slice(1); return /^plan-[a-z0
 function renderPlanView(){
   const d = pv.data;
   if (!d) return;
-  if (d === 'missing') { $('#pTitle').textContent = 'Plan not found'; $('#pSub').textContent = ''; $('#pBody').innerHTML = '<div class="empty">This link has no plan behind it. Ask the coach to share it again.</div>'; return; }
+  if (d === 'missing') { $('#pTitle').textContent = 'Plan not found'; $('#pSub').textContent = ''; $('#pBody').innerHTML = '<div class="empty">This link doesn’t contain a plan, or it was cut off. Ask the coach to share it again.</div>'; return; }
   if (d === 'error') { $('#pTitle').textContent = 'Couldn’t open this plan'; $('#pSub').textContent = ''; $('#pBody').innerHTML = '<div class="empty">Sign in to claude.ai and open the link again. Or ask the coach to make sure the page is shared with you.</div>'; return; }
   const here = (Array.isArray(d.players) ? d.players : []).slice(0, 30).map(([n, num]) => ({name: String(n ?? '').slice(0, 40), num: String(num ?? '').slice(0, 3)}));
   $('#pTitle').textContent = String(d.team || 'Game plan').slice(0, 50);
@@ -387,7 +417,7 @@ function renderPlanView(){
   drawPlan({chart: '#pChart', live: '#pLive', src: '#pSrc'}, here, pv.period);
 }
 $('#pBody').addEventListener('click', e => { const np = stepFrom(e, pv.period); if (np == null) return; pv.period = Math.min(Math.max(np, 1), PERIODS); renderPlanView(); });
-$('#pHome').onclick = () => { location.hash = ''; route(); };
+$('#pHome').onclick = () => { history.replaceState(null, '', location.pathname + location.search); route(); };
 async function openPlan(id){
   if (pv.id === id) return;
   pv.unsub?.(); pv = {id, data: null, period: 1, unsub: null};
@@ -404,7 +434,17 @@ async function openPlan(id){
     }, () => { clearTimeout(timer); pv.data = 'error'; renderPlanView(); });
   } catch { clearTimeout(timer); pv.data = 'error'; renderPlanView(); }
 }
+function snapFromHash(){
+  const h = location.hash.slice(1); if (!h.startsWith('plan=')) return null;
+  try { const d = JSON.parse(unb64u(h.slice(5))); return d && Array.isArray(d.players) ? d : 'missing'; } catch { return 'missing'; }
+}
 function route(){
+  const snapD = snapFromHash();
+  if (snapD) {
+    document.querySelector('nav').hidden = true;
+    ['game','roster','share'].forEach(x => $('#v-' + x).hidden = true); $('#v-plan').hidden = false;
+    pv.unsub?.(); pv = {id: location.hash, data: snapD, period: 1, unsub: null}; $('#pBody').innerHTML = ''; renderPlanView(); return;
+  }
   const id = planIdFromHash();
   document.querySelector('nav').hidden = !!id;
   if (id) { ['game','roster','share'].forEach(x => $('#v-' + x).hidden = true); $('#v-plan').hidden = false; openPlan(id); }
@@ -498,7 +538,7 @@ $('#doImport').onclick = () => { try { addTeam(dec($('#codeIn').value)); $('#cod
 /* Coaches' board: shared list in the page's database (only on the hosted page) */
 let board = [], boardState = 'off';
 function renderBoard(){
-  if (boardState === 'off') { $('#boardNote').textContent = 'The coaches’ board works on the hosted page when you’re signed in. Share codes work everywhere.'; $('#boardCtl').innerHTML = ''; $('#board').innerHTML = ''; return; }
+  if (boardState === 'off') { $('#boardNote').textContent = HOSTED ? 'The coaches’ board works when you’re signed in to claude.ai. Share links and roster codes work too.' : 'The coaches’ board is only on the claude.ai version. Here, share a plan link from the Game tab, or a roster code.'; $('#boardCtl').innerHTML = ''; $('#board').innerHTML = ''; return; }
   $('#boardNote').textContent = 'Post your rosters here so other coaches who open this page can copy them. Your post shows the name you type.';
   const mine = board.find(b => b.id === me);
   $('#boardCtl').innerHTML = `<div class="row"><div style="flex:1"><label for="coach">Your name on the board</label><input type="text" id="coach" value="${esc(mine?.coach || '')}" placeholder="Coach name"></div>
@@ -529,7 +569,7 @@ function render(){
 }
 let dbResolve; const dbReady = new Promise(r => dbResolve = r); // resolves to db, or null off the hosted page
 if (!window.claude?.use) dbResolve(null);
-if (planIdFromHash()) route(); else if (!S.teams.length) show('roster'); else render();
+if (planIdFromHash() || snapFromHash()) route(); else if (!S.teams.length) show('roster'); else render();
 
 /* ---------- Cloud sync (hosted page only) ---------- */
 (async () => {
@@ -565,6 +605,24 @@ if (planIdFromHash()) route(); else if (!S.teams.length) show('roster'); else re
     boardState = 'loading'; render();
     db.collection('shared').onSnapshot(s => { board = s.docs.map(x => ({id: x.id, ...x.data()})).filter(b => b.id); boardState = 'on'; if (!$('#v-share').hidden) renderBoard(); }, () => { boardState = 'off'; });
   } catch { dbResolve(null); /* stays local */ }
+})();
+
+/* ---------- Home-screen app (only off claude.ai) ---------- */
+if (!HOSTED && 'serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+(() => {
+  if (HOSTED) return;
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let dismissed = false; try { dismissed = localStorage.getItem('pt.installX') === '1'; } catch {}
+  if (standalone || dismissed) return;
+  const box = $('#install'), ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  $('#installX').onclick = () => { box.hidden = true; try { localStorage.setItem('pt.installX', '1'); } catch {} };
+  if (ios) { $('#installTxt').textContent = 'Put this on your home screen: tap the Share button in Safari, then “Add to Home Screen”. It works offline in the gym.'; box.hidden = false; }
+  let ev = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; $('#installTxt').textContent = 'Install this on your phone. It opens like an app and works offline in the gym.'; $('#installBtn').hidden = false; box.hidden = false; });
+  $('#installBtn').onclick = async () => { if (!ev) return; ev.prompt(); await ev.userChoice.catch(() => {}); ev = null; box.hidden = true; };
+  addEventListener('appinstalled', () => { box.hidden = true; });
 })();
 }
 </script>

@@ -10,4 +10,13 @@ A one-page app for youth basketball coaches that gives every player equal playin
 - **Fairness across games**: the top rows get any extra period, so use "Rotate order for next game".
 - **Share**: "Share link to this plan" on the Game tab gives a link to a read-only view of that game's plan, where anyone can step through the periods. It updates when attendance or order changes. Roster codes and a coaches' board are also on the Share tab.
 
-Open `index.html` in any browser. No build step.
+## Use it as a phone app
+
+Once the site is on GitHub Pages, open it in Safari (iPhone) or Chrome (Android) and choose
+**Add to Home Screen** / **Install app**. It opens full screen and works offline.
+
+On this version, rosters are saved on each phone, and "Share link to this plan" puts the lineup
+inside the link, so anyone can open it in any browser with no account. The link is a snapshot:
+change the lineup and send it again.
+
+No build step: `index.html`, `manifest.webmanifest`, `sw.js` and `icons/` are the whole app.
