@@ -33,7 +33,6 @@ nav button[aria-selected=true]{background:var(--bg)}
 main.wrap{padding-block:24px 60px}
 [hidden]{display:none!important}
 .scroll{overflow-x:auto;max-width:100%}
-#v-share .grid2:has(#boardCard[hidden]){grid-template-columns:minmax(0,640px)}
 @media(max-width:600px){.chart .hh{display:none}.chart th{font-size:12px}.chart td.nm{max-width:30vw;padding-right:4px;font-size:15px}.chart td.tot{width:2em;padding-left:2px}.chip{height:20px}}
 button,select,input,textarea{font:inherit;font-size:16px}
 .btn{min-height:44px;padding:8px 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-weight:600}
@@ -110,7 +109,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   <nav role="tablist">
     <button role="tab" id="t-roster" aria-selected="false" data-v="roster">Rosters</button>
     <button role="tab" id="t-game" aria-selected="true" data-v="game">Game</button>
-    <button role="tab" id="t-share" aria-selected="false" data-v="share">Share</button>
   </nav>
 </div></header>
 
@@ -133,7 +131,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <div class="card">
         <h2>Your teams</h2>
         <div id="teamList"></div>
-        <div class="row" style="margin-top:12px"><button class="btn pri" id="newTeam">New team</button></div>
+        <div class="row" style="margin-top:12px"><button class="btn pri" id="newTeam">New team</button><button class="btn" id="sendTeam">Share roster</button></div>
+        <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center">Got a team code?</summary>
+          <textarea id="codeIn" placeholder="Paste a team code or roster link" aria-label="Paste a team code"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn" id="doImport">Add to my teams</button><button class="btn" id="mkCode">Copy code for this team</button></div>
+        </details>
         <p class="note" id="saveNote"></p>
       </div>
       <div class="card" id="editor"></div>
@@ -174,29 +176,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div id="pBody"><div class="empty">Loading plan…</div></div>
   </section>
 
-  <section id="v-share" hidden>
-    <div class="grid2">
-      <div class="card">
-        <h2>Send a roster</h2>
-        <p class="muted">Send a whole team to another coach. They open the link and tap Add to my teams.</p>
-        <label for="shareTeam">Team</label><select id="shareTeam"></select>
-        <div class="row" style="margin-top:10px">
-          <button class="btn pri" id="sendTeam">Send roster</button>
-          <button class="btn" id="mkCode">Copy team code</button>
-        </div>
-        <h3 style="margin-top:24px">Got a team code?</h3>
-        <textarea id="codeIn" placeholder="Paste a team code or roster link here" aria-label="Paste a team code"></textarea>
-        <div class="row" style="margin-top:10px"><button class="btn" id="doImport">Add to my teams</button></div>
-        <p class="muted" style="margin-top:20px">To share one game's lineup, use <b>Share link to this plan</b> on the Game tab.</p>
-      </div>
-      <div class="card" id="boardCard">
-        <h2>Coaches' board</h2>
-        <p class="muted" id="boardNote">Post your rosters here so other coaches who open this page can copy them.</p>
-        <div id="boardCtl"></div>
-        <div class="shared" id="board" style="margin-top:12px"></div>
-      </div>
-    </div>
-  </section>
 </main>
 
 <dialog id="dlg"><form method="dialog" id="dlgForm"><h3 id="dlgT"></h3><p id="dlgB" class="muted"></p><div class="row" style="justify-content:flex-end"><button class="btn" value="no">Cancel</button><button class="btn pri" value="yes" id="dlgOk">OK</button></div></form></dialog>
@@ -216,7 +195,7 @@ const LEAGUE = {
   10:["10101010","10101010","10101010","10101010","10101010","01010101","01010101","01010101","01010101","01010101"]
 };
 const DEFAULT_PERIODS = 8, ON = 5;
-const PERIOD_CHOICES = [4, 5, 6, 7, 8, 9, 10, 12];
+const PERIOD_CHOICES = [4, 6, 8, 10, 12];
 const periodsOf = t => PERIOD_CHOICES.includes(+t?.periods) ? +t.periods : DEFAULT_PERIODS;
 const halfOf = P => P % 2 ? 0 : P / 2; // periods per half (0 = no halves)
 const perLabel = (p, P) => { const h = halfOf(P); return h ? `H${p < h ? 1 : 2}·${p % h + 1}` : `${p + 1}`; };
@@ -279,7 +258,7 @@ const label = p => (p.num !== '' && p.num != null ? '#' + p.num + ' ' : '') + p.
 /* ---------- Tabs ---------- */
 function show(v){
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
-  ['game','roster','share'].forEach(x => $('#v-' + x).hidden = x !== v);
+  ['game','roster'].forEach(x => $('#v-' + x).hidden = x !== v);
   $('#v-plan').hidden = true; $('#v-team').hidden = true; document.querySelector('nav').hidden = false;
   render();
 }
@@ -448,18 +427,18 @@ function route(){
   const inc = teamFromHash();
   if (inc) {
     document.querySelector('nav').hidden = true;
-    ['game','roster','share','plan'].forEach(x => $('#v-' + x).hidden = true); $('#v-team').hidden = false;
+    ['game','roster','plan'].forEach(x => $('#v-' + x).hidden = true); $('#v-team').hidden = false;
     incoming = inc; renderIncoming(); return;
   }
   const snapD = snapFromHash();
   if (snapD) {
     document.querySelector('nav').hidden = true;
-    ['game','roster','share'].forEach(x => $('#v-' + x).hidden = true); $('#v-plan').hidden = false;
+    ['game','roster'].forEach(x => $('#v-' + x).hidden = true); $('#v-plan').hidden = false;
     pv.unsub?.(); pv = {id: location.hash, data: snapD, period: 1, unsub: null}; $('#pBody').innerHTML = ''; renderPlanView(); return;
   }
   const id = planIdFromHash();
   document.querySelector('nav').hidden = !!id;
-  if (id) { ['game','roster','share'].forEach(x => $('#v-' + x).hidden = true); $('#v-plan').hidden = false; openPlan(id); }
+  if (id) { ['game','roster'].forEach(x => $('#v-' + x).hidden = true); $('#v-plan').hidden = false; openPlan(id); }
   else { $('#v-plan').hidden = true; pv.unsub?.(); pv = {id: null, data: null, period: 1, unsub: null}; const cur = document.querySelector('nav [aria-selected=true]')?.dataset.v || (S.teams.length ? 'game' : 'roster'); show(cur); }
 }
 window.addEventListener('hashchange', route);
@@ -486,7 +465,7 @@ function renderRoster(){
   $('#editor').innerHTML = `<h2>Edit team</h2>
     <label for="tName">Team name</label><input type="text" id="tName" value="${esc(t.name)}">
     <label for="tPer" style="display:block;margin-top:12px">Substitution periods per game</label>
-    <select id="tPer">${PERIOD_CHOICES.map(v => `<option value="${v}"${v === periodsOf(t) ? ' selected' : ''}>${v} periods${v === 8 ? ' (league standard)' : ''}${halfOf(v) ? `, ${halfOf(v)} per half` : ''}</option>`).join('')}</select>
+    <select id="tPer">${PERIOD_CHOICES.map(v => `<option value="${v}"${v === periodsOf(t) ? ' selected' : ''}>${v} periods${v === 8 ? ' (league standard)' : ''}, ${v / 2} per half</option>`).join('')}</select>
     <h3 style="margin-top:16px">Players <span class="muted">(${t.players.length})</span></h3>
     <ul class="plist" id="plist">${t.players.map(p => `<li><input type="text" inputmode="numeric" aria-label="Jersey number" placeholder="#" data-num="${esc(p.id)}" value="${esc(p.num ?? '')}"><input type="text" aria-label="Player name" data-name="${esc(p.id)}" value="${esc(p.name)}"><button class="btn sm" data-del="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button></li>`).join('')}</ul>
     <form id="addP" class="row"><div style="width:5em"><label for="nNum">#</label><input type="text" inputmode="numeric" id="nNum"></div><div style="flex:1"><label for="nName">Add player</label><input type="text" id="nName" placeholder="Player name" autocomplete="off"></div><button class="btn pri">Add</button></form>
@@ -536,24 +515,18 @@ function fromShared(name, list, periods){
   return {id: uid(), name: String(name).slice(0, 50) || 'Team', players, order: players.map(p => p.id), periods: periodsOf({periods})};
 }
 function addTeam(t){ S.teams.push(t); S.cur = t.id; save(t); toast(`Added “${t.name}”`); render(); }
-function renderShare(){
-  $('#boardCard').hidden = !HOSTED;
-  $('#shareTeam').innerHTML = S.teams.length ? S.teams.map(t => `<option value="${esc(t.id)}"${t.id === S.cur ? ' selected' : ''}>${esc(t.name)}</option>`).join('') : '<option>No teams yet</option>';
-  renderBoard();
-}
-const shareTeam = () => S.teams.find(x => x.id === $('#shareTeam').value);
+const shareTeam = () => S.teams.find(x => x.id === (editId || S.cur)) || S.teams[0];
 const teamData = t => ({n: t.name, q: periodsOf(t), p: ordered(t).map(p => [p.name, p.num || ''])});
 // Off claude.ai the roster travels inside a link (#team=...). On claude.ai links can't carry data, so it's a code.
 const teamLink = t => location.href.split('#')[0] + '#team=' + b64u(JSON.stringify(teamData(t)));
-$('#shareTeam').onchange = e => { S.cur = e.target.value; local.set(S); };
 $('#sendTeam').onclick = async () => {
-  const t = shareTeam(); if (!t) return toast('Add a team on the Rosters tab first');
+  const t = shareTeam(); if (!t) return toast('Make a team first');
   if (HOSTED) return copy(enc(t), 'Team code copied. Send it to the other coach.');
   const url = teamLink(t);
   if (navigator.share) { try { await navigator.share({title: t.name + ' roster', text: `${t.name} roster for the playing time app`, url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
   copy(url, 'Roster link copied');
 };
-$('#mkCode').onclick = () => { const t = shareTeam(); if (!t) return toast('Add a team on the Rosters tab first'); copy(enc(t), 'Team code copied'); };
+$('#mkCode').onclick = () => { const t = shareTeam(); if (!t) return toast('Make a team first'); copy(enc(t), 'Team code copied'); };
 $('#doImport').onclick = () => {
   const v = $('#codeIn').value.trim();
   try {
@@ -586,37 +559,11 @@ $('#tiAdd').onclick = () => {
 };
 $('#tiNo').onclick = leaveIncoming;
 
-/* Coaches' board: shared list in the page's database (only on the hosted page) */
-let board = [], boardState = 'off';
-function renderBoard(){
-  if (boardState === 'off') { $('#boardNote').textContent = HOSTED ? 'The coaches’ board works when you’re signed in to claude.ai. Share links and roster codes work too.' : 'The coaches’ board is only on the claude.ai version. Here, share a plan link from the Game tab, or a roster code.'; $('#boardCtl').innerHTML = ''; $('#board').innerHTML = ''; return; }
-  $('#boardNote').textContent = 'Post your rosters here so other coaches who open this page can copy them. Your post shows the name you type.';
-  const mine = board.find(b => b.id === me);
-  $('#boardCtl').innerHTML = `<div class="row"><div style="flex:1"><label for="coach">Your name on the board</label><input type="text" id="coach" value="${esc(mine?.coach || '')}" placeholder="Coach name"></div>
-    <button class="btn pri" id="post"${S.teams.length ? '' : ' disabled'}>${mine ? 'Update my post' : 'Post my teams'}</button>${mine ? '<button class="btn" id="unpost">Remove</button>' : ''}</div>`;
-  const items = board.flatMap(b => (b.teams || []).map((t, i) => ({b, t, i})));
-  $('#board').innerHTML = boardState === 'loading' ? '<p class="muted">Loading…</p>'
-    : items.length ? items.map(({b, t, i}) => `<div class="card"><div><b>${esc(t.n)}</b><div class="muted">${esc(b.coach || 'A coach')} · ${(t.p || []).length} players</div></div><button class="btn sm" data-imp="${esc(b.id)}:${i}">Copy to my teams</button></div>`).join('')
-    : '<div class="empty">No rosters posted yet.</div>';
-}
-$('#v-share').addEventListener('click', async e => {
-  const b = e.target.closest('button'); if (!b || !db) return;
-  if (b.dataset.imp) { const [id, i] = b.dataset.imp.split(':'); const t = board.find(x => x.id === id)?.teams?.[+i]; if (t) addTeam(fromShared(t.n, t.p || [], t.q)); }
-  if (b.id === 'post') {
-    const coach = $('#coach').value.trim().slice(0, 40);
-    try { await db.doc('shared/' + me).set({id: me, coach, teams: S.teams.map(t => ({n: t.name, q: periodsOf(t), p: ordered(t).map(p => [p.name, p.num || ''])})), updated: Date.now()}); toast('Posted'); }
-    catch { toast("Couldn't post. You may need edit access to this page."); }
-  }
-  if (b.id === 'unpost' && await ask('Remove your post?', 'Other coaches will no longer see your rosters here.', 'Remove')) {
-    try { await db.doc('shared/' + me).delete(); toast('Removed'); } catch { toast("Couldn't remove"); }
-  }
-});
 
 function render(){
   if (!$('#v-plan').hidden) return renderPlanView();
   if (!$('#v-game').hidden) renderGame();
   if (!$('#v-roster').hidden) { if (!editId && S.teams.length) editId = S.cur || S.teams[0].id; renderRoster(); }
-  if (!$('#v-share').hidden) renderShare();
 }
 let dbResolve; const dbReady = new Promise(r => dbResolve = r); // resolves to db, or null off the hosted page
 if (!window.claude?.use) dbResolve(null);
@@ -653,8 +600,6 @@ if (planIdFromHash() || snapFromHash() || teamFromHash()) route(); else if (!S.t
       note('Teams are saved to your account, so they follow you to other devices.');
       render();
     }
-    boardState = 'loading'; render();
-    db.collection('shared').onSnapshot(s => { board = s.docs.map(x => ({id: x.id, ...x.data()})).filter(b => b.id); boardState = 'on'; if (!$('#v-share').hidden) renderBoard(); }, () => { boardState = 'off'; });
   } catch { dbResolve(null); /* stays local */ }
 })();
 
