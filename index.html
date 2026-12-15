@@ -148,10 +148,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
           <button class="btn pri" id="shareLink">Share link to this plan</button>
           <button class="btn" id="copyPlan">Copy plan as text</button>
         </div>
-        <div id="linkBox" class="card" style="margin-top:10px" hidden>
-          <label for="linkOut">Anyone with this link can follow along and step through the periods. It updates if you change who's here or the order.</label>
-          <div class="row" style="margin-top:6px;flex-wrap:nowrap"><input type="text" id="linkOut" readonly><button class="btn sm" id="copyLink">Copy</button></div>
-        </div>
       </div>
     </div>
   </section>
@@ -250,7 +246,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const team = () => S.teams.find(t => t.id === S.cur) || S.teams[0];
 function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1800); }
 function note(m){ $('#saveNote').textContent = m; }
-async function copy(text){ try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Select the text and copy it'); } }
+async function copy(text, done = 'Copied'){ try { await navigator.clipboard.writeText(text); toast(done); } catch { ask('Copy this', text, 'Done'); } }
 function ask(title, body, ok='OK'){
   const d = $('#dlg'); $('#dlgT').textContent = title; $('#dlgB').textContent = body; $('#dlgOk').textContent = ok;
   return new Promise(res => { d.onclose = () => res(d.returnValue === 'yes'); d.returnValue = ''; d.showModal(); });
@@ -296,7 +292,7 @@ function renderGame(){
       <button class="mv" data-dn="${i}" aria-label="Move ${esc(p.name)} down"${i < all.length - 1 ? '' : ' disabled'}>▼</button></li>`;
   }).join('');
   renderChart(t, here);
-  showLink(g); syncPlan(t);
+  syncPlan(t);
 }
 function renderChart(t, here){ drawPlan({chart:'#chart', live:'#live', src:'#src'}, here, game(t).period, periodsOf(t)); }
 // Draws the chart + live panel for an ordered list of players present, at period `period`.
@@ -352,7 +348,7 @@ $('#att').onclick = e => {
 $('#allIn').onclick = () => { const t = team(); if (!t) return; game(t).absent = []; local.set(S); renderGame(); };
 $('#rotate').onclick = () => {
   const t = team(); if (!t) return; ordered(t);
-  t.order.push(t.order.shift()); Object.assign(game(t), {period: 1, planId: null, planSig: null, snap: false}); // next game gets a new link
+  t.order.push(t.order.shift()); Object.assign(game(t), {period: 1, planId: null, planSig: null}); // next game gets a new link
   save(t); renderGame(); toast('Top player moved to the bottom');
 };
 $('#v-game').addEventListener('click', e => {
@@ -376,17 +372,6 @@ function syncPlan(t){ // keep an already-shared link up to date with attendance/
   const g = game(t);
   if (db && me && g.planId && g.planSig !== planSig(t)) planWrite(g, t).catch(() => {});
 }
-function showLink(g){
-  const box = $('#linkBox');
-  if (!HOSTED) {
-    box.hidden = !g.snap; if (!g.snap) return;
-    const t = team(); $('#linkOut').value = present(t).length >= ON ? snapLink(t) : '';
-    box.querySelector('label').textContent = 'Anyone with this link can open the plan in any browser and step through the periods. It shows the lineup as it is now: if you change who’s here or the order, send the link again.';
-    return;
-  }
-  box.hidden = !g.planId;
-  if (g.planId) $('#linkOut').value = baseUrl() + '#' + g.planId;
-}
 /* Off claude.ai (the home-screen app), the plan travels inside the link itself: #plan=<data>.
    Anyone can open it in any browser, no account. It's a snapshot: change the lineup, send a new link. */
 const HOSTED = !!window.claude?.use;
@@ -395,19 +380,18 @@ const unb64u = str => decodeURIComponent(escape(atob(str.replace(/-/g, '+').repl
 const snapLink = t => location.href.split('#')[0] + '#plan=' + b64u(JSON.stringify(planDoc(t)));
 async function sendLink(url, t){
   if (navigator.share && !HOSTED) { try { await navigator.share({title: t.name + ' rotation', text: `${t.name}: game rotation`, url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
-  copy(url);
+  copy(url, 'Link copied');
 }
 $('#shareLink').onclick = async () => {
   const t = team(); if (!t) return;
   if (present(t).length < ON) return toast('Check in at least 5 players first');
-  if (!HOSTED) { const g = game(t); g.snap = true; local.set(S); showLink(g); return sendLink($('#linkOut').value, t); }
+  if (!HOSTED) return sendLink(snapLink(t), t);
   if (!db || !me) return toast('Share links work on the hosted page when you’re signed in');
   const g = game(t);
   g.planId ||= 'plan-' + uid() + uid().slice(0, 4);
-  try { await planWrite(g, t); showLink(g); copy($('#linkOut').value); }
+  try { await planWrite(g, t); copy(baseUrl() + '#' + g.planId, 'Link copied'); }
   catch { toast("Couldn't create the link. You may need edit access to this page."); }
 };
-$('#copyLink').onclick = () => copy($('#linkOut').value);
 
 /* Read-only plan view, opened from a link */
 let pv = {id: null, data: null, period: 1, unsub: null};
