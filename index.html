@@ -33,6 +33,7 @@ nav button[aria-selected=true]{background:var(--bg)}
 main.wrap{padding-block:24px 60px}
 [hidden]{display:none!important}
 .scroll{overflow-x:auto;max-width:100%}
+#v-share .grid2:has(#boardCard[hidden]){grid-template-columns:minmax(0,640px)}
 @media(max-width:600px){.chart .hh{display:none}.chart th{font-size:12px}.chart td.nm{max-width:30vw;padding-right:4px;font-size:15px}.chart td.tot{width:2em;padding-left:2px}.chip{height:20px}}
 button,select,input,textarea{font:inherit;font-size:16px}
 .btn{min-height:44px;padding:8px 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-weight:600}
@@ -114,6 +115,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </div></header>
 
 <main class="wrap">
+  <section id="v-team" hidden>
+    <div class="card" style="max-width:640px">
+      <p class="muted" style="margin:0">A coach sent you a roster</p>
+      <h2 id="tiName" style="margin:6px 0 4px">Team</h2>
+      <p class="muted" id="tiSub" style="margin:0"></p>
+      <div class="row" style="margin-top:14px">
+        <button class="btn pri" id="tiAdd">Add to my teams</button>
+        <button class="btn" id="tiNo">No thanks</button>
+      </div>
+      <ul class="att" id="tiList" style="margin-top:16px"></ul>
+    </div>
+  </section>
+
   <section id="v-roster" hidden>
     <div class="grid2">
       <div class="card">
@@ -163,19 +177,19 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   <section id="v-share" hidden>
     <div class="grid2">
       <div class="card">
-        <h2>Share a game plan</h2>
-        <p class="muted">On the Game tab, check off who's here and tap <b>Share link to this plan</b>. Anyone who opens the link sees the chart and can step through the periods. They don't need to import anything.</p>
-        <details style="margin-top:16px"><summary style="cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center">Other ways: copy a whole roster with a code</summary>
-        <p class="muted">Copy a code for the selected team and text it to another coach. They paste it under “Import a code”.</p>
+        <h2>Send a roster</h2>
+        <p class="muted">Send a whole team to another coach. They open the link and tap Add to my teams.</p>
         <label for="shareTeam">Team</label><select id="shareTeam"></select>
-        <div class="row" style="margin-top:10px"><button class="btn pri" id="mkCode">Copy share code</button></div>
-        <textarea id="codeOut" readonly style="margin-top:10px" aria-label="Share code"></textarea>
-        <h3 style="margin-top:20px">Import a code</h3>
-        <textarea id="codeIn" placeholder="Paste a share code here" aria-label="Paste a share code"></textarea>
-        <div class="row" style="margin-top:10px"><button class="btn" id="doImport">Import team</button></div>
-        </details>
+        <div class="row" style="margin-top:10px">
+          <button class="btn pri" id="sendTeam">Send roster</button>
+          <button class="btn" id="mkCode">Copy team code</button>
+        </div>
+        <h3 style="margin-top:24px">Got a team code?</h3>
+        <textarea id="codeIn" placeholder="Paste a team code or roster link here" aria-label="Paste a team code"></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn" id="doImport">Add to my teams</button></div>
+        <p class="muted" style="margin-top:20px">To share one game's lineup, use <b>Share link to this plan</b> on the Game tab.</p>
       </div>
-      <div class="card">
+      <div class="card" id="boardCard">
         <h2>Coaches' board</h2>
         <p class="muted" id="boardNote">Post your rosters here so other coaches who open this page can copy them.</p>
         <div id="boardCtl"></div>
@@ -266,7 +280,7 @@ const label = p => (p.num !== '' && p.num != null ? '#' + p.num + ' ' : '') + p.
 function show(v){
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
   ['game','roster','share'].forEach(x => $('#v-' + x).hidden = x !== v);
-  $('#v-plan').hidden = true;
+  $('#v-plan').hidden = true; $('#v-team').hidden = true; document.querySelector('nav').hidden = false;
   render();
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
@@ -430,6 +444,13 @@ function snapFromHash(){
   try { const d = JSON.parse(unb64u(h.slice(5))); return d && Array.isArray(d.players) ? d : 'missing'; } catch { return 'missing'; }
 }
 function route(){
+  $('#v-team').hidden = true;
+  const inc = teamFromHash();
+  if (inc) {
+    document.querySelector('nav').hidden = true;
+    ['game','roster','share','plan'].forEach(x => $('#v-' + x).hidden = true); $('#v-team').hidden = false;
+    incoming = inc; renderIncoming(); return;
+  }
   const snapD = snapFromHash();
   if (snapD) {
     document.querySelector('nav').hidden = true;
@@ -516,11 +537,54 @@ function fromShared(name, list, periods){
 }
 function addTeam(t){ S.teams.push(t); S.cur = t.id; save(t); toast(`Added “${t.name}”`); render(); }
 function renderShare(){
+  $('#boardCard').hidden = !HOSTED;
   $('#shareTeam').innerHTML = S.teams.length ? S.teams.map(t => `<option value="${esc(t.id)}"${t.id === S.cur ? ' selected' : ''}>${esc(t.name)}</option>`).join('') : '<option>No teams yet</option>';
   renderBoard();
 }
-$('#mkCode').onclick = () => { const t = S.teams.find(x => x.id === $('#shareTeam').value); if (!t) return; const c = enc(t); $('#codeOut').value = c; copy(c); };
-$('#doImport').onclick = () => { try { addTeam(dec($('#codeIn').value)); $('#codeIn').value = ''; } catch { toast("That code didn't work"); } };
+const shareTeam = () => S.teams.find(x => x.id === $('#shareTeam').value);
+const teamData = t => ({n: t.name, q: periodsOf(t), p: ordered(t).map(p => [p.name, p.num || ''])});
+// Off claude.ai the roster travels inside a link (#team=...). On claude.ai links can't carry data, so it's a code.
+const teamLink = t => location.href.split('#')[0] + '#team=' + b64u(JSON.stringify(teamData(t)));
+$('#shareTeam').onchange = e => { S.cur = e.target.value; local.set(S); };
+$('#sendTeam').onclick = async () => {
+  const t = shareTeam(); if (!t) return toast('Add a team on the Rosters tab first');
+  if (HOSTED) return copy(enc(t), 'Team code copied. Send it to the other coach.');
+  const url = teamLink(t);
+  if (navigator.share) { try { await navigator.share({title: t.name + ' roster', text: `${t.name} roster for the playing time app`, url}); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  copy(url, 'Roster link copied');
+};
+$('#mkCode').onclick = () => { const t = shareTeam(); if (!t) return toast('Add a team on the Rosters tab first'); copy(enc(t), 'Team code copied'); };
+$('#doImport').onclick = () => {
+  const v = $('#codeIn').value.trim();
+  try {
+    const m = v.match(/#team=([\w-]+)/);
+    addTeam(m ? fromData(JSON.parse(unb64u(m[1]))) : dec(v)); $('#codeIn').value = '';
+  } catch { toast("That code didn't work"); }
+};
+function fromData(o){ if (!o || typeof o.n !== 'string' || !Array.isArray(o.p)) throw 0; return fromShared(o.n, o.p, o.q); }
+
+/* Roster link view (#team=...) */
+let incoming = null;
+function teamFromHash(){
+  const h = location.hash.slice(1); if (!h.startsWith('team=')) return null;
+  try { return fromData(JSON.parse(unb64u(h.slice(5)))); } catch { return 'bad'; }
+}
+function renderIncoming(){
+  if (incoming === 'bad') { $('#tiName').textContent = 'This roster link is broken'; $('#tiSub').textContent = 'It may have been cut off. Ask the coach to send it again.'; $('#tiList').innerHTML = ''; $('#tiAdd').hidden = true; return; }
+  $('#tiAdd').hidden = false;
+  $('#tiName').textContent = incoming.name;
+  $('#tiSub').textContent = `${incoming.players.length} players · ${periodsOf(incoming)} periods per game`;
+  $('#tiList').innerHTML = incoming.players.map(p => `<li><span class="chk" style="display:flex;gap:10px;align-items:center;min-height:40px;padding-left:6px"><span class="num">${esc(p.num)}</span>${esc(p.name)}</span></li>`).join('');
+}
+function leaveIncoming(){ history.replaceState(null, '', location.pathname + location.search); incoming = null; route(); }
+$('#tiAdd').onclick = () => {
+  const t = incoming; if (!t || t === 'bad') return;
+  addTeam(t); editId = t.id;
+  history.replaceState(null, '', location.pathname + location.search); incoming = null;
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === 'roster'));
+  route();
+};
+$('#tiNo').onclick = leaveIncoming;
 
 /* Coaches' board: shared list in the page's database (only on the hosted page) */
 let board = [], boardState = 'off';
@@ -556,7 +620,7 @@ function render(){
 }
 let dbResolve; const dbReady = new Promise(r => dbResolve = r); // resolves to db, or null off the hosted page
 if (!window.claude?.use) dbResolve(null);
-if (planIdFromHash() || snapFromHash()) route(); else if (!S.teams.length) show('roster'); else render();
+if (planIdFromHash() || snapFromHash() || teamFromHash()) route(); else if (!S.teams.length) show('roster'); else render();
 
 /* ---------- Cloud sync (hosted page only) ---------- */
 (async () => {
